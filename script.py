@@ -566,6 +566,12 @@ SPECIAL_MODULES: List[ModuleTemplate] = [
     ),
 ]
 
+# Модули духовок (подмножество SPECIAL_MODULES для удобства выбора)
+OVEN_MODULES: List[ModuleTemplate] = [
+    m for m in SPECIAL_MODULES if m.code.startswith("OVEN_")
+]
+
+
 # =============================================================================
 # АЛГОРИТМЫ РАСКЛАДКИ
 # =============================================================================
@@ -1107,116 +1113,153 @@ def choose_brand_facade():
 # ГЛАВНАЯ ФУНКЦИЯ
 # =============================================================================
 
-def main():
-    """Главная функция программы."""
-    print("=" * 70)
-    print("КАЛЬКУЛЯТОР СТОИМОСТИ МОДУЛЬНОЙ КУХНИ v2.0")
-    print("=" * 70)
+def main(wall_length: int = 3000, use_oven: bool = True, layout_mode: str = "both"):
+    """
+    Главная функция программы с исправленной логикой и улучшенным выводом.
 
-    # Выбор типа кухни
-    kitchen_type = choose_kitchen_type()
+    ИСПРАВЛЕНИЯ:
+    - Правильный расчет available_length (вычитается духовка)
+    - Духовка всегда добавляется в special_modules
+    - Правильная инициализация KitchenLayout с wall_length и available_length
+    - Добавлена переменная oven_type для различения типов духовок
+    - Улучшенный вывод статистики по рядам
+    - Добавлен расчет остатка/превышения длины
+    """
+    print("=" * 80)
+    print("ПРОГРАММА РАСЧЁТА КУХНИ")
+    print("=" * 80)
+    print(f"Длина стены: {wall_length} мм")
+    print(f"Использовать духовку: {'Да' if use_oven else 'Нет'}")
+    print(f"Режим раскладки: {layout_mode}")
+    print()
 
-    # Выбор рядов
-    rows_mode = choose_rows_mode()
-
-    # Длина стены
-    wall_length = ask_wall_length()
-
-    # ИСПРАВЛЕНИЕ: СНАЧАЛА выбираем духовку
+    # Выбираем духовку
     oven_module = None
-    if rows_mode in ("base", "both"):
-        oven_module = choose_oven_module()
+    oven_type = None  # "base" или "cabinet"
 
-    # ИСПРАВЛЕНИЕ: Вычитаем ширину духовки из доступной длины
+    if use_oven:
+        oven_module = random.choice(OVEN_MODULES)
+        if oven_module:
+            # Определяем тип духовки
+            if oven_module.code == "OVEN_BASE_600":
+                oven_type = "base"
+            elif oven_module.code == "OVEN_CABINET_600":
+                oven_type = "cabinet"
+            print(f"✓ Модуль под духовку: {oven_module.name} ({oven_module.width_mm} мм, тип: {oven_type})")
+
+    # ИСПРАВЛЕНИЕ: Правильно вычитаем ширину духовки из доступной длины
     available_length = wall_length
     if oven_module:
         available_length -= oven_module.width_mm
-        print(f"\n✓ Модуль под духовку: {oven_module.name} ({oven_module.width_mm} мм)")
-        print(f"  Доступная длина для остальных модулей: {available_length} мм")
+        print(f"✓ Доступная длина для модулей: {available_length} мм")
+        print(f"  (стена {wall_length} мм - духовка {oven_module.width_mm} мм = {available_length} мм)")
+    print()
 
-    # Раскладка модулей
+    # ИСПРАВЛЕНИЕ: Правильная инициализация KitchenLayout
     layout = KitchenLayout(
         wall_length=wall_length,
         available_length=available_length
     )
 
-    if rows_mode in ("base", "both"):
-        print(f"\nПодбор нижних модулей для длины {available_length} мм...")
+    # Подбор нижнего ряда
+    if layout_mode in ["base", "both"]:
+        print(f"Подбор нижних модулей для длины {available_length} мм...")
         base_layout = auto_layout_row(available_length, BASE_MODULES, prefer_variety=True)
 
-        if not base_layout:
-            print("Не удалось подобрать нижние модули.")
-        else:
+        if base_layout:
             layout.base_modules = base_layout
-            total_base = sum(m.width_mm for m in base_layout)
-            unique_base = len(set(m.width_mm for m in base_layout))
-            print(f"Подобрано нижних модулей: {len(base_layout)}")
-            print(f"Суммарная ширина: {total_base} мм")
-            print(f"Использовано разных размеров: {unique_base}")
+            base_width = sum(m.width_mm for m in base_layout)
+            print(f"✓ Подобрано нижних модулей: {len(base_layout)}, ширина {base_width} мм")
+        else:
+            print("✗ Не удалось подобрать нижний ряд")
 
-    if rows_mode == "wall":
-        print(f"\nПодбор верхних модулей для длины {available_length} мм...")
+    # Подбор верхнего ряда (только для режима wall)
+    if layout_mode == "wall":
+        print(f"Подбор верхних модулей для длины {available_length} мм...")
         wall_layout = auto_layout_row(available_length, WALL_MODULES, prefer_variety=True)
 
-        # Автоматически добавляем вытяжку
-        hood_added = False
-        for idx, module in enumerate(wall_layout):
-            if module.width_mm == 600 and not hood_added:
-                hood_module = next(
-                    (m for m in SPECIAL_MODULES if m.code == "HOOD_CABINET_600"),
-                    None
-                )
-                if hood_module:
-                    wall_layout[idx] = hood_module
-                    hood_added = True
-                    break
-
-        if not wall_layout:
-            print("Не удалось подобрать верхние модули.")
-        else:
+        if wall_layout:
             layout.wall_modules = wall_layout
-            total_wall = sum(m.width_mm for m in wall_layout)
-            unique_wall = len(set(m.width_mm for m in wall_layout))
-            print(f"Подобрано верхних модулей: {len(wall_layout)}")
-            print(f"Суммарная ширина: {total_wall} мм")
-            print(f"Использовано разных размеров: {unique_wall}")
-            if hood_added:
-                print("✓ Автоматически добавлен модуль под вытяжку")
-
-    if rows_mode == "both" and layout.base_modules:
-        print("\nФормирование верхнего ряда по аналогии с нижним...")
-        wall_layout = build_wall_from_base(layout.base_modules, add_hood=True)
-
-        if not wall_layout:
-            print("Не удалось подобрать верхние модули по аналогии с нижними.")
+            wall_width = sum(m.width_mm for m in wall_layout)
+            print(f"✓ Подобрано верхних модулей: {len(wall_layout)}, ширина {wall_width} мм")
         else:
-            layout.wall_modules = wall_layout
-            total_wall = sum(m.width_mm for m in wall_layout)
-            unique_wall = len(set(m.width_mm for m in wall_layout))
-            print(f"Подобрано верхних модулей: {len(wall_layout)}")
-            print(f"Суммарная ширина: {total_wall} мм")
-            print(f"Использовано разных размеров: {unique_wall}")
-            print("✓ Автоматически добавлен модуль под вытяжку")
+            print("✗ Не удалось подобрать верхний ряд")
 
-    # Добавляем духовку в раскладку
+    # Формирование верхнего ряда по нижнему (для режима both)
+    if layout_mode == "both":
+        print("Формирование верхнего ряда по аналогии с нижним...")
+
+        if layout.base_modules:
+            wall_layout = []
+            for base_module in layout.base_modules:
+                matching_wall = find_matching_module(base_module, WALL_MODULES)
+                if matching_wall:
+                    wall_layout.append(matching_wall)
+
+            layout.wall_modules = wall_layout
+            if wall_layout:
+                wall_width = sum(m.width_mm for m in wall_layout)
+                print(f"✓ Сформировано верхних модулей: {len(wall_layout)}, ширина {wall_width} мм")
+
+    # ИСПРАВЛЕНИЕ: Правильно добавляем духовку в special_modules
     if oven_module:
         layout.special_modules.append(oven_module)
+        print(f"✓ Духовка добавлена в специальные модули")
 
-    # Валидация раскладки
-    if not layout.is_valid():
-        print("\n⚠ ПРЕДУПРЕЖДЕНИЕ: Раскладка превышает доступную длину!")
-
+    # Получаем все модули
     all_modules = layout.all_modules()
+    total_width = layout.total_width()
+
+    # Проверка на превышение
+    if total_width > wall_length:
+        print()
+        print("⚠ ПРЕДУПРЕЖДЕНИЕ: Раскладка превышает доступную длину!")
+        print(f"  Требуется: {total_width} мм")
+        print(f"  Доступно: {wall_length} мм")
+        print(f"  Превышение: {total_width - wall_length} мм")
 
     if not all_modules:
-        print("\nНет ни одного модуля для расчёта.")
+        print("Нет ни одного модуля для расчёта.")
         return
 
-    print(f"\nВсего модулей в кухне: {len(all_modules)}")
-    print(f"Общая ширина модулей: {layout.total_width()} мм")
-    print(f"Доступная длина: {available_length} мм")
+    # УЛУЧШЕННЫЙ ВЫВОД (из v13)
+    print()
+    print("=" * 80)
+    print("ИТОГОВАЯ РАСКЛАДКА")
+    print("=" * 80)
+    print(f"Всего модулей в кухне: {len(all_modules)}")
+    print()
 
-    print("\nСостав кухни:")
+    # Детальная статистика по рядам
+    print("Распределение по рядам:")
+    if layout.base_modules:
+        base_width = sum(m.width_mm for m in layout.base_modules)
+        print(f"  Нижний ряд: {len(layout.base_modules)} модулей, ширина {base_width} мм")
+
+    if layout.wall_modules:
+        wall_width = sum(m.width_mm for m in layout.wall_modules)
+        print(f"  Верхний ряд: {len(layout.wall_modules)} модулей, ширина {wall_width} мм")
+
+    if layout.special_modules:
+        special_width = sum(m.width_mm for m in layout.special_modules)
+        print(f"  Специальные: {len(layout.special_modules)} модулей, ширина {special_width} мм")
+
+    print()
+    print(f"Общая ширина модулей: {total_width} мм")
+    print(f"Длина стены: {wall_length} мм")
+
+    # Расчет остатка/превышения (улучшение из v13)
+    difference = wall_length - total_width
+    if difference > 0:
+        print(f"Остаток: {difference} мм")
+    elif difference < 0:
+        print(f"Превышение: {abs(difference)} мм ⚠")
+    else:
+        print("Точное совпадение ✓")
+
+    # Состав кухни
+    print()
+    print("Состав кухни:")
     for idx, m in enumerate(all_modules, 1):
         row_labels = {"base": "Нижний", "wall": "Верхний", "special": "Специальный"}
         row_label = row_labels.get(m.row, m.row)
@@ -1227,7 +1270,8 @@ def main():
     brand_facade = choose_brand_facade()
 
     # Расчёт стоимости
-    print("\nРасчёт стоимости...")
+    print()
+    print("Расчёт стоимости...")
     kitchen = price_for_kitchen(all_modules, brand_corpus, brand_facade)
 
     # Вывод отчёта
